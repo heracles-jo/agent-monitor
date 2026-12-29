@@ -1,16 +1,18 @@
 # Agent Monitor
 
-A local dashboard for **Codex, Claude Code, Pi, and Hermes**. Explore agent trees, read traces, and track token usage and estimated costs. Traces stay on your machine.
+**English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
+
+See what your coding agents are doing. Agent Monitor is a desktop dashboard for **Codex, Claude Code, Pi, and Hermes** that shows which agents spawned which, what each one did, and roughly what it cost. It reads the session files already on your machine and never uploads them.
 
 ![Agent graph](docs/images/agent-graph.png)
 
 ## Download
 
-Get the latest macOS, Windows, and Linux builds from [Releases](https://github.com/donvito/agent-monitor/releases). The builds are not code-signed yet; the release notes explain how to open them.
+Grab the latest build for macOS, Windows, or Linux from [Releases](https://github.com/donvito/agent-monitor/releases). The builds aren't code-signed yet, so your OS may warn you the first time you open the app. The release notes explain how to get past that.
 
 ## Run from source
 
-Requires **Node.js 22.12+** and npm.
+You'll need **Node.js 22.12+** and npm.
 
 ```sh
 git clone https://github.com/donvito/agent-monitor.git
@@ -19,39 +21,39 @@ npm install
 npm run dev
 ```
 
-Select a run from the sidebar to load its agents. Click an agent to inspect its trace, or use the icon on its node to open the trace in a tab. Click **Details** next to the token totals for the full breakdown.
+Pick a run in the sidebar to load its agents. Click an agent to see its trace, or click the icon on its node to open the trace in a tab. For the full token breakdown, click **Details** next to the totals.
 
-Default sources:
+By default, Agent Monitor looks for sessions in these places:
 
-| Provider | Local source |
+| Provider | Location |
 | --- | --- |
 | Codex | `$CODEX_HOME/sessions` or `~/.codex/sessions` |
 | Claude Code | `$CLAUDE_CONFIG_DIR/projects` or `~/.claude/projects` |
 | Pi | `$PI_CODING_AGENT_DIR/sessions` or `~/.pi/agent/sessions` |
-| Hermes | `$HERMES_HOME/state.db`, `session-exports/traces`, and `sessions`, defaulting to `~/.hermes` |
+| Hermes | `state.db`, `session-exports/traces`, and `sessions` in `$HERMES_HOME` (default: `~/.hermes`) |
 
 ## Trace view
 
-Open any agent in a tab to read its conversation, tool calls, and results, with links to its parent and subagents.
+Open an agent in a tab to read its conversation alongside its tool calls and their results. You can jump to its parent or subagents from there.
 
 ![Trace view](docs/images/trace-view.png)
 
 ## Token breakdown
 
-Token totals and estimated API cost per agent, with usage charts over time.
+See how many tokens each agent used, what that would cost at API prices, and how usage changed over time.
 
 ![Token usage and cost breakdown](docs/images/token-usage.png)
 
-Switch to **By model** to see tokens and cost grouped by model.
+Switch to **By model** to group the same numbers by model.
 
 ![Token usage and cost by model](docs/images/token-usage-by-model.png)
 
-*Screenshots use synthetic demo sessions.*
+*The sessions in these screenshots are made-up demo data.*
 
 ## More
 
 - [Using the dashboard](docs/usage.md)
-- [Discovery, configuration, and privacy](docs/discovery-and-privacy.md)
+- [Session discovery, configuration, and privacy](docs/discovery-and-privacy.md)
 - [Development and production builds](docs/development.md)
-- [Pricing sources and assumptions](docs/token-pricing.md)
-- [Product specification](SPEC.md)
+- [How costs are estimated](docs/token-pricing.md)
+- [Product spec](SPEC.md)
