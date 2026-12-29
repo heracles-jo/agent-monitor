@@ -52,10 +52,8 @@ npm run dev
 
 ## 関連ドキュメント
 
-以下のドキュメントは英語です。
-
-- [ダッシュボードの使い方](docs/usage.md)
-- [セッションの検出、設定、プライバシー](docs/discovery-and-privacy.md)
-- [開発と本番ビルド](docs/development.md)
-- [コストの算出方法](docs/token-pricing.md)
-- [製品仕様](SPEC.md)
+- [ダッシュボードの使い方](docs/usage.ja.md)
+- [セッションの検出、設定、プライバシー](docs/discovery-and-privacy.ja.md)
+- [開発と本番ビルド](docs/development.ja.md)
+- [コストの算出方法](docs/token-pricing.ja.md)
+- [製品仕様](SPEC.md)（英語）

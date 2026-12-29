@@ -52,10 +52,8 @@ npm run dev
 
 ## 더 알아보기
 
-아래 문서는 영어로 되어 있습니다.
-
-- [대시보드 사용법](docs/usage.md)
-- [세션 탐색, 설정, 개인정보 보호](docs/discovery-and-privacy.md)
-- [개발 및 프로덕션 빌드](docs/development.md)
-- [비용 추정 방식](docs/token-pricing.md)
-- [제품 명세](SPEC.md)
+- [대시보드 사용법](docs/usage.ko.md)
+- [세션 탐색, 설정, 개인정보 보호](docs/discovery-and-privacy.ko.md)
+- [개발 및 프로덕션 빌드](docs/development.ko.md)
+- [비용 추정 방식](docs/token-pricing.ko.md)
+- [제품 명세](SPEC.md) (영어)
