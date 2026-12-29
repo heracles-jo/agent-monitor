@@ -1,5 +1,7 @@
 # Discovery and privacy
 
+**English** | [한국어](discovery-and-privacy.ko.md) | [日本語](discovery-and-privacy.ja.md) | [简体中文](discovery-and-privacy.zh-CN.md)
+
 Startup reads bounded session headers to list runs; it does not parse every trace body. Select a run to load its main agent and subagents. Switching runs releases the previous run’s parsed content.
 
 Default sources:

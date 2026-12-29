@@ -52,10 +52,8 @@ npm run dev
 
 ## 更多文档
 
-以下文档目前只有英文版。
-
-- [看板使用说明](docs/usage.md)
-- [会话发现、配置与隐私](docs/discovery-and-privacy.md)
-- [开发与生产构建](docs/development.md)
-- [费用估算方式](docs/token-pricing.md)
-- [产品规格](SPEC.md)
+- [看板使用说明](docs/usage.zh-CN.md)
+- [会话发现、配置与隐私](docs/discovery-and-privacy.zh-CN.md)
+- [开发与生产构建](docs/development.zh-CN.md)
+- [费用估算方式](docs/token-pricing.zh-CN.md)
+- [产品规格](SPEC.md)（英文）

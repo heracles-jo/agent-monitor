@@ -1,5 +1,6 @@
 # Using Agent Monitor
 
+**English** | [한국어](usage.ko.md) | [日本語](usage.ja.md) | [简体中文](usage.zh-CN.md)
 
 Use the **Theme** selector in the top bar to choose **Green** (default), **Charcoal**, or **Light**. The choice is saved locally and restored on the next launch. Sidebar rows and section titles use text without decorative icons. Theme, provider, and run pickers use custom keyboard-accessible menus.
 

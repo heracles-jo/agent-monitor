@@ -1,5 +1,7 @@
 # Token value estimates
 
+**English** | [한국어](token-pricing.ko.md) | [日本語](token-pricing.ja.md) | [简体中文](token-pricing.zh-CN.md)
+
 Rates verified on 2026-09-16. Values in the UI are **current API token-value estimates in USD**, not invoices, subscription charges, or historical prices. Rates are a versioned snapshot; they do not update automatically. Sol's current promotional price is guaranteed at least through November 21, 2026.
 
 | Model | Input / 1M | Cached read / 1M | Cache write / 1M | Output / 1M |
