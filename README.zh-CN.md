@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-在侧边栏选择一条运行记录，即可加载其中的智能体。点击智能体可以查看它的 trace，点击节点上的图标则会在标签页中打开。想看完整的 token 明细，点击总数旁边的 **Details**。
+在侧边栏选择一条运行记录，即可加载其中的智能体。点击智能体可以查看它的 trace，点击节点上的图标则会在标签页中打开。想看完整的 token 明细，点击总数旁边的**明细**。
 
 默认从以下位置读取会话：
 
@@ -44,7 +44,7 @@ npm run dev
 
 ![Token 用量与费用](docs/images/token-usage.png)
 
-切换到 **By model**，可以按模型汇总。
+切换到**按模型**，可以按模型汇总。
 
 ![各模型的 token 用量与费用](docs/images/token-usage-by-model.png)
 

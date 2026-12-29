@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import type { Agent } from '../shared/types';
+import { formatCount, formatLocale, useMessages } from './i18n';
 import './TokenUsageCharts.css';
 
-// Uppercase so a million never reads as minutes (some locales print "2.5m").
-const compact = (n:number) => Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(n).toUpperCase();
+// Token counts read as K/M in every language, and uppercase so a million never reads as minutes.
+const compact = (n:number) => Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n).toUpperCase();
 
 type TickAnchor = 'start'|'middle'|'end';
 type ChartPoint = {timestamp:number;input:number;output:number;cumulative:number};
@@ -18,6 +19,7 @@ function niceCeil(value:number) {
 }
 
 function Axes({max,yTitle,xTicks}:{max:number;yTitle:string;xTicks:{at:number;label:string;anchor:TickAnchor}[]}) {
+  const t=useMessages();
   const yTicks=[0,0.5,1];
   const middle=(PLOT.top+PLOT.bottom)/2;
   return <g className="token-chart__axes">
@@ -33,11 +35,12 @@ function Axes({max,yTitle,xTicks}:{max:number;yTitle:string;xTicks:{at:number;la
       <line className="token-chart__axis" x1={tick.at} x2={tick.at} y1={PLOT.bottom} y2={PLOT.bottom+4}/>
       <text className="token-chart__tick" x={tick.at} y={PLOT.bottom+17} textAnchor={tick.anchor}>{tick.label}</text>
     </g>)}
-    <text className="token-chart__title" x={(PLOT.left+PLOT.right)/2} y={VIEW.height-2} textAnchor="middle">Time (local)</text>
+    <text className="token-chart__title" x={(PLOT.left+PLOT.right)/2} y={VIEW.height-2} textAnchor="middle">{t.charts.time}</text>
     <text className="token-chart__title" transform={`translate(14 ${middle}) rotate(-90)`} textAnchor="middle">{yTitle}</text>
   </g>;
 }
 export function TokenUsageCharts({agents}:{agents:Agent[]}) {
+  const t=useMessages();
   const data = useMemo(() => {
     const bins = new Map<number,{input:number;output:number}>();
     for (const agent of agents) for (const point of agent.tokenTimeline ?? []) {
@@ -66,38 +69,38 @@ export function TokenUsageCharts({agents}:{agents:Agent[]}) {
     });
     return {points,minutes,step,total:cumulative,peak,start,end};
   },[agents]);
-  if (!data) return <p className="token-charts__empty">Usage charts appear when the trace contains timestamped token updates.</p>;
+  if (!data) return <p className="token-charts__empty">{t.charts.empty}</p>;
   const maxRate=niceCeil(Math.max(1,...data.points.map(p=>p.input+p.output)));
   const maxTotal=niceCeil(Math.max(1,data.total));
   const x=(i:number)=>PLOT.left+i*(PLOT.right-PLOT.left)/Math.max(1,data.points.length-1);
   const y=(value:number,max:number)=>PLOT.bottom-value/max*(PLOT.bottom-PLOT.top);
   const line=(get:(p:ChartPoint)=>number,max:number)=>data.points.map((p,i)=>`${i?'L':'M'}${x(i)},${y(get(p),max)}`).join(' ');
-  const range=(time:number)=>new Date(time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const range=(time:number)=>new Date(time).toLocaleString(formatLocale(),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const multiDay=new Date(data.start).toDateString()!==new Date(data.end).toDateString();
-  const tickTime=(time:number)=>new Date(time).toLocaleString(undefined,multiDay?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'});
+  const tickTime=(time:number)=>new Date(time).toLocaleString(formatLocale(),multiDay?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{hour:'2-digit',minute:'2-digit'});
   const lastTime=data.points.at(-1)!.timestamp;
   const xTicks:{at:number;label:string;anchor:TickAnchor}[]=data.points.length>1
     ?[{at:PLOT.left,label:tickTime(data.start),anchor:'start'},{at:(PLOT.left+PLOT.right)/2,label:tickTime((data.start+lastTime)/2),anchor:'middle'},{at:PLOT.right,label:tickTime(lastTime),anchor:'end'}]
     :[{at:PLOT.left,label:tickTime(data.start),anchor:'start'}];
-  return <section className="token-charts" aria-label="Token usage charts">
-    <div className="token-charts__stats"><span>Average <strong>{compact(data.total/data.minutes)}/min</strong></span><span>Peak minute <strong>{compact(data.peak)}</strong></span><span>Recorded <strong>{compact(data.total)} tokens</strong></span></div>
+  return <section className="token-charts" aria-label={t.charts.label}>
+    <div className="token-charts__stats"><span>{t.charts.average} <strong>{t.charts.perMinute(compact(data.total/data.minutes))}</strong></span><span>{t.charts.peak} <strong>{t.charts.perMinute(compact(data.peak))}</strong></span><span>{t.charts.recorded} <strong>{t.charts.tokens(compact(data.total))}</strong></span></div>
     <div className="token-charts__grid">
-      <figure><figcaption>Usage rate <small>tokens/min · {data.step>1?`${data.step}-minute averages`:'1-minute buckets'}</small></figcaption>
-        <div className="token-charts__legend"><span>Input</span><span>Output</span><span>Total dots</span></div>
-        <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={`Token rate, peak ${data.peak.toLocaleString()} tokens in one minute`}>
-          <Axes max={maxRate} yTitle="Tokens / min" xTicks={xTicks}/>
+      <figure><figcaption>{t.charts.rate} <small>{t.charts.rateUnit} · {data.step>1?t.charts.averaged(data.step):t.charts.buckets}</small></figcaption>
+        <div className="token-charts__legend"><span>{t.charts.input}</span><span>{t.charts.output}</span><span>{t.charts.totalDots}</span></div>
+        <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={t.charts.rateLabel(formatCount(data.peak))}>
+          <Axes max={maxRate} yTitle={t.charts.rateAxis} xTicks={xTicks}/>
           <path className="token-chart__input" d={line(p=>p.input,maxRate)}/><path className="token-chart__output" d={line(p=>p.output,maxRate)}/>
-          {data.points.map((p,i)=><circle key={p.timestamp} className="token-chart__point" cx={x(i)} cy={y(p.input+p.output,maxRate)} r="2"><title>{range(p.timestamp)} · IN {Math.round(p.input).toLocaleString()}/min · OUT {Math.round(p.output).toLocaleString()}/min</title></circle>)}
+          {data.points.map((p,i)=><circle key={p.timestamp} className="token-chart__point" cx={x(i)} cy={y(p.input+p.output,maxRate)} r="2"><title>{t.charts.ratePoint(range(p.timestamp),formatCount(Math.round(p.input)),formatCount(Math.round(p.output)))}</title></circle>)}
         </svg>
       </figure>
-      <figure><figcaption>Cumulative usage <small>recorded interval</small></figcaption>
-        <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={`Cumulative recorded usage ${data.total.toLocaleString()} tokens`}>
-          <Axes max={maxTotal} yTitle="Cumulative tokens" xTicks={xTicks}/>
+      <figure><figcaption>{t.charts.cumulative} <small>{t.charts.interval}</small></figcaption>
+        <svg viewBox={`0 0 ${VIEW.width} ${VIEW.height}`} role="img" aria-label={t.charts.cumulativeLabel(formatCount(data.total))}>
+          <Axes max={maxTotal} yTitle={t.charts.cumulativeAxis} xTicks={xTicks}/>
           <path className="token-chart__input" d={line(p=>p.cumulative,maxTotal)}/>
-          {data.points.map((p,i)=><circle key={p.timestamp} className="token-chart__point" cx={x(i)} cy={y(p.cumulative,maxTotal)} r="2"><title>{range(p.timestamp)} · {p.cumulative.toLocaleString()} tokens</title></circle>)}
+          {data.points.map((p,i)=><circle key={p.timestamp} className="token-chart__point" cx={x(i)} cy={y(p.cumulative,maxTotal)} r="2"><title>{t.charts.cumulativePoint(range(p.timestamp),formatCount(p.cumulative))}</title></circle>)}
         </svg>
       </figure>
     </div>
-    <p className="token-charts__caption">{range(data.start)} – {range(data.end)}. Based on recorded token updates, including cached input. Missing history and untimed usage are excluded; charts may cover less than the run total.</p>
+    <p className="token-charts__caption">{t.charts.caption(range(data.start),range(data.end))}</p>
   </section>;
 }

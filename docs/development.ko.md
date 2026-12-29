@@ -13,6 +13,7 @@ npm run build
 - `src/graph/`: 에이전트 관계와 실행 단위 도출
 - `src/shared/`: 특정 도구에 종속되지 않는 공용 타입
 - `src/renderer/`: React Flow 대시보드, 상세 패널, 트레이스 뷰어, Zustand 상태
+- `src/renderer/i18n/`: 언어별 화면 문구. `en.ts`가 기준이라 번역이 빠지면 `npm run typecheck`에서 걸립니다.
 
 `npm run dev`를 실행하는 동안 렌더러 코드를 고치면 바로 반영됩니다. 메인 프로세스나 preload 코드를 고쳤다면 명령을 다시 실행해야 합니다. 개발 서버는 5173번 포트를 먼저 쓰고, 이미 사용 중이면 비어 있는 다음 포트로 넘어갑니다. Electron은 항상 Vite가 실제로 잡은 포트를 엽니다(`scripts/dev.mjs`). `npm run dev -- --inspect`처럼 뒤에 붙인 인자는 Electron으로 전달됩니다. 빌드 결과물은 `dist/`와 `dist-electron/`에 생깁니다.
 

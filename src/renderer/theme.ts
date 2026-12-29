@@ -1,14 +1,10 @@
-export const THEMES = [
-  { id: 'green', label: 'Green' },
-  { id: 'charcoal', label: 'Charcoal' },
-  { id: 'light', label: 'Light' },
-] as const;
+export const THEMES = ['green', 'charcoal', 'light'] as const;
 
-export type Theme = typeof THEMES[number]['id'];
+export type Theme = typeof THEMES[number];
 const STORAGE_KEY = 'agent-monitor.theme';
 
 function isTheme(value: unknown): value is Theme {
-  return THEMES.some(theme => theme.id === value);
+  return THEMES.some(theme => theme === value);
 }
 
 export function readTheme(): Theme {

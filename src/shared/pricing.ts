@@ -19,34 +19,42 @@ for (const [model,input,output] of [
 for (const [model,read] of [['grok-4.6',.5],['grok-4.5',.3]] as const) rates[model]={vendor:'xai',input:2,read,output:6,threshold:200000,thresholdInclusive:true,long:{input:4,read:read*2,write:0,output:12}};
 
 
-export interface CostEstimate { usd:number|null; knownUsd:number; complete:boolean; unpricedTokens:number; notes:string[] }
-function priceUsage(usage:ModelTokenUsage): {usd:number|null;note?:string} {
+/** Why usage could not be priced. The renderer words these in the selected language. */
+export type PricingNoteCode = 'no-price' | 'unverified-route' | 'invalid-counters' | 'cache-unavailable' | 'context-unavailable'
+  | 'cache-exceeds-input' | 'cache-write-unpriced' | 'cache-lifetime-unavailable' | 'tier-unverified-for-model' | 'unverified-tier'
+  | 'missing-attribution' | 'exceeds-total';
+/** `value` names the model, provider, or tier the note is about. */
+export interface PricingNote { code:PricingNoteCode; value?:string }
+const uniqueNotes=(notes:PricingNote[])=>[...new Map(notes.map(note=>[`${note.code}:${note.value ?? ''}`,note])).values()];
+
+export interface CostEstimate { usd:number|null; knownUsd:number; complete:boolean; unpricedTokens:number; notes:PricingNote[] }
+function priceUsage(usage:ModelTokenUsage): {usd:number|null;note?:PricingNote} {
   const rate=rates[usage.model];
-  if(!rate) return {usd:null,note:`No verified price for ${usage.model || 'unknown model'}.`};
-  if(usage.provider && ![rate.vendor,`${rate.vendor}-codex`,`${rate.vendor}-responses`,`${rate.vendor}-completions`, ...(rate.vendor==='xai'?['xai-oauth']:[])].includes(usage.provider.toLowerCase())) return {usd:null,note:`Unverified billing route: ${usage.provider}.`};
+  if(!rate) return {usd:null,note:{code:'no-price',value:usage.model}};
+  if(usage.provider && ![rate.vendor,`${rate.vendor}-codex`,`${rate.vendor}-responses`,`${rate.vendor}-completions`, ...(rate.vendor==='xai'?['xai-oauth']:[])].includes(usage.provider.toLowerCase())) return {usd:null,note:{code:'unverified-route',value:usage.provider}};
   const values=[usage.inputTokens,usage.outputTokens,usage.cacheReadTokens,usage.cacheWriteTokens,usage.cacheWrite5mTokens,usage.cacheWrite1hTokens].filter(v=>v!==undefined);
-  if(values.some(v=>!Number.isFinite(v)||(v ?? 0)<0)) return {usd:null,note:'Invalid token counters.'};
-  if(usage.inputTokens && (usage.cacheReadTokens===undefined || usage.cacheWriteTokens===undefined)) return {usd:null,note:`Cache accounting is unavailable for ${usage.model}.`};
+  if(values.some(v=>!Number.isFinite(v)||(v ?? 0)<0)) return {usd:null,note:{code:'invalid-counters'}};
+  if(usage.inputTokens && (usage.cacheReadTokens===undefined || usage.cacheWriteTokens===undefined)) return {usd:null,note:{code:'cache-unavailable',value:usage.model}};
   let selected:Rate=rate;
-  if(rate.threshold && usage.requestInputTokens===undefined && usage.inputTokens>=rate.threshold) return {usd:null,note:`Per-request context size is unavailable for ${usage.model}.`};
+  if(rate.threshold && usage.requestInputTokens===undefined && usage.inputTokens>=rate.threshold) return {usd:null,note:{code:'context-unavailable',value:usage.model}};
   if(rate.threshold && ((usage.requestInputTokens??usage.inputTokens)>rate.threshold || (rate.thresholdInclusive && (usage.requestInputTokens??usage.inputTokens)===rate.threshold)) && rate.long) selected={...rate,...rate.long};
   const read=usage.cacheReadTokens??0, write=usage.cacheWriteTokens??0;
-  if(read+write>usage.inputTokens) return {usd:null,note:'Cached tokens exceed input total.'};
-  if(write && rate.write===undefined) return {usd:null,note:`Cache-write price unavailable for ${usage.model}.`};
+  if(read+write>usage.inputTokens) return {usd:null,note:{code:'cache-exceeds-input'}};
+  if(write && rate.write===undefined) return {usd:null,note:{code:'cache-write-unpriced',value:usage.model}};
   let writeCost=write*(selected.write??0);
-  if(write && selected.write===undefined) return {usd:null,note:`Cache-write price unavailable for ${usage.model}.`};
+  if(write && selected.write===undefined) return {usd:null,note:{code:'cache-write-unpriced',value:usage.model}};
   if(write && selected.write1h!==undefined) {
     const short=usage.cacheWrite5mTokens, long=usage.cacheWrite1hTokens;
-    if(short===undefined || long===undefined || short+long!==write) return {usd:null,note:`Cache-write lifetime is unavailable for ${usage.model}.`};
+    if(short===undefined || long===undefined || short+long!==write) return {usd:null,note:{code:'cache-lifetime-unavailable',value:usage.model}};
     writeCost=short*selected.write!+long*selected.write1h;
   }
   const tier=usage.serviceTier?.toLowerCase();
   let multiplier=1;
   if(tier && !['default','standard','auto'].includes(tier)) {
-    if(usage.model.startsWith('gpt-5.5')) return {usd:null,note:`Service-tier pricing is unverified for ${usage.model}.`};
+    if(usage.model.startsWith('gpt-5.5')) return {usd:null,note:{code:'tier-unverified-for-model',value:usage.model}};
     if(['openai','xai'].includes(rate.vendor) && ['priority','fast'].includes(tier)) multiplier=2;
     else if(rate.vendor==='openai' && ['flex','batch'].includes(tier)) multiplier=.5;
-    else return {usd:null,note:`Unverified service tier: ${tier}.`};
+    else return {usd:null,note:{code:'unverified-tier',value:tier}};
   }
   return {usd:((usage.inputTokens-read-write)*selected.input+read*selected.read+writeCost+usage.outputTokens*selected.output)*multiplier/1e6};
 }
@@ -56,18 +64,18 @@ export function estimateAgentCost(agent:Agent):CostEstimate {
   const total=agent.stats.inputTokens+agent.stats.outputTokens;
   if(!total) return {usd:0,knownUsd:0,complete:true,unpricedTokens:0,notes:[]};
   let knownUsd=0,unpricedTokens=0,coveredInput=0,coveredOutput=0;
-  const notes=new Set<string>();
+  const notes:PricingNote[]=[];
   for(const usage of agent.tokenUsage??[]) {
     coveredInput+=usage.inputTokens; coveredOutput+=usage.outputTokens;
     const result=priceUsage(usage);
-    if(result.usd===null) {unpricedTokens+=usage.inputTokens+usage.outputTokens; if(result.note) notes.add(result.note);}
+    if(result.usd===null) {unpricedTokens+=usage.inputTokens+usage.outputTokens; if(result.note) notes.push(result.note);}
     else knownUsd+=result.usd;
   }
   const missing=Math.max(0,agent.stats.inputTokens-coveredInput)+Math.max(0,agent.stats.outputTokens-coveredOutput);
-  if(missing) {unpricedTokens+=missing;notes.add('Some tokens have no model/cache attribution.');}
-  if(coveredInput>agent.stats.inputTokens || coveredOutput>agent.stats.outputTokens) return {usd:null,knownUsd:0,complete:false,unpricedTokens:total,notes:['Usage buckets exceed the recorded total.']};
+  if(missing) {unpricedTokens+=missing;notes.push({code:'missing-attribution'});}
+  if(coveredInput>agent.stats.inputTokens || coveredOutput>agent.stats.outputTokens) return {usd:null,knownUsd:0,complete:false,unpricedTokens:total,notes:[{code:'exceeds-total'}]};
   const complete=unpricedTokens===0;
-  return {usd:complete?knownUsd:null,knownUsd,complete,unpricedTokens,notes:[...notes]};
+  return {usd:complete?knownUsd:null,knownUsd,complete,unpricedTokens,notes:uniqueNotes(notes)};
 }
 
 export interface ModelCostRow {
@@ -82,7 +90,7 @@ export interface ModelCostRow {
   complete: boolean;
   /** List price in USD per 1M tokens, when the model has a verified rate. */
   rate?: { input: number; output: number };
-  notes: string[];
+  notes: PricingNote[];
 }
 
 /** Label for tokens an agent recorded without a model/cache bucket. */
@@ -116,7 +124,7 @@ export function estimateModelCosts(agents: readonly Agent[]): ModelCostRow[] {
       row.inputTokens += agent.stats.inputTokens;
       row.outputTokens += agent.stats.outputTokens;
       row.unpricedTokens += agent.stats.inputTokens + agent.stats.outputTokens;
-      row.notes.push('Usage buckets exceed the recorded total.');
+      row.notes.push({ code: 'exceeds-total' });
       continue;
     }
     for (const usage of usages) {
@@ -139,11 +147,11 @@ export function estimateModelCosts(agents: readonly Agent[]): ModelCostRow[] {
       row.inputTokens += missingInput;
       row.outputTokens += missingOutput;
       row.unpricedTokens += missingInput + missingOutput;
-      row.notes.push('Some tokens have no model/cache attribution.');
+      row.notes.push({ code: 'missing-attribution' });
     }
   }
   return [...rows.values()]
-    .map(({ agentIds, ...row }) => ({ ...row, agents: agentIds.size, complete: row.unpricedTokens === 0, notes: [...new Set(row.notes)] }))
+    .map(({ agentIds, ...row }) => ({ ...row, agents: agentIds.size, complete: row.unpricedTokens === 0, notes: uniqueNotes(row.notes) }))
     .filter((row) => row.inputTokens + row.outputTokens > 0)
     .sort((a, b) => b.knownUsd - a.knownUsd || (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens) || a.model.localeCompare(b.model));
 }

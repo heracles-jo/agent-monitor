@@ -13,6 +13,7 @@ npm run build
 - `src/graph/`: エージェントの関係と実行単位の導出
 - `src/shared/`: 特定のツールに依存しない共通の型
 - `src/renderer/`: React Flow のダッシュボード、詳細パネル、トレースビューアー、Zustand の状態
+- `src/renderer/i18n/`: 言語ごとの画面の文言。`en.ts` が基準になるため、翻訳が抜けていると `npm run typecheck` でエラーになります。
 
 `npm run dev` の実行中は、レンダラーの変更がすぐに反映されます。メインプロセスや preload のコードを変更したときは、コマンドを再実行してください。開発サーバーはまずポート 5173 を使い、使用中なら次の空きポートに移ります。Electron は常に Vite が実際に確保したポートを開きます（`scripts/dev.mjs`）。`npm run dev -- --inspect` のように追加した引数は Electron に渡されます。ビルドの出力先は `dist/` と `dist-electron/` です。
 

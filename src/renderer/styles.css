@@ -599,3 +599,14 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--focus); ou
 @media(max-width:650px) { .token-breakdown__charts .token-charts__grid { grid-template-columns: 1fr; } }
 
 @media(max-width:750px) { .token-breakdown__totals { grid-template-columns:repeat(2,minmax(0,1fr)); } .token-breakdown__tile strong { font-size: 22px; } }
+
+/* Korean, Japanese, and Chinese: tracked-out capitals do not apply, and tiny labels need more size to stay legible. */
+:is(:lang(ko), :lang(ja), :lang(zh)) :is(.sidebar__section-head, .live-badge, .eyebrow, .details-section__label, .run-token-totals__label, .token-breakdown__tile > span, .agent-node__metrics span) { letter-spacing: 0; }
+:is(:lang(ko), :lang(ja), :lang(zh)) :is(.live-badge, .eyebrow, .details-section__label, .run-token-totals__label) { font-size: 11px; }
+:is(:lang(ko), :lang(ja), :lang(zh)) .agent-node__metrics span { font-size: 10px; }
+:is(:lang(ko), :lang(ja), :lang(zh)) :is(.dropdown__trigger, .button, .graph-toolbar button, .trace-chip, .workspace-tab) { white-space: nowrap; }
+:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* Narrow windows: drop the header's captions so the selected values stay readable. Each menu keeps its accessible name. */
+.live-badge { white-space: nowrap; }
+@media (max-width: 1180px) { .topbar .dropdown__label, .topbar__section-label, .topbar__slash { display: none; } }

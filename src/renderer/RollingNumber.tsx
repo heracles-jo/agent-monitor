@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { formatCount } from './i18n';
 import './RollingNumber.css';
-
-const DECIMAL = (1.5).toLocaleString().charAt(1);
 
 /** Maps each character to its place relative to the decimal separator (or the end when there is none). */
 function places(text: string) {
-  const point = text.indexOf(DECIMAL);
+  const point = text.indexOf(formatCount(1.5).charAt(1));
   const anchor = point === -1 ? text.length : point;
   return [...text].map((char, index) => ({ char, place: anchor - index }));
 }
 
 /** One accessible number; changed digits spin a reel on real counter updates. */
 export function RollingNumber({ value }: { value: number }) {
-  return <RollingText text={Math.max(0, Math.round(value)).toLocaleString()} />;
+  return <RollingText text={formatCount(Math.max(0, Math.round(value)))} />;
 }
 
 /** Formatted numeric text (e.g. "$1.2345"); digits aligned by decimal place spin when they change. */

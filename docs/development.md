@@ -13,6 +13,7 @@ npm run build
 - `src/graph/`: agent relationship and run derivation.
 - `src/shared/`: provider-independent contracts.
 - `src/renderer/`: React Flow dashboard, details, trace viewer, Zustand state.
+- `src/renderer/i18n/`: interface text, one file per language. `en.ts` defines the shape, so a missing translation fails `npm run typecheck`.
 
 Renderer edits reload during `npm run dev`. The dev server prefers port 5173 and moves to the next free port when it is taken; Electron always opens the port Vite actually bound (`scripts/dev.mjs`). Extra arguments pass to Electron, e.g. `npm run dev -- --inspect`. Restart that command after changing main-process or preload code. Build outputs are `dist/` and `dist-electron/`.
 

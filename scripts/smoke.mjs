@@ -317,6 +317,9 @@ async function main() {
       env,
     });
     page = await electronApp.firstWindow();
+    // Scripts look elements up by their English labels, whatever the system language is.
+    await page.evaluate(() => localStorage.setItem('agent-monitor.locale', 'en'));
+    await page.reload();
     const windowState = await waitFor('the Agent Monitor window to maximize', async () => {
       const state = await electronApp.evaluate(({ BrowserWindow }) => {
         const current = BrowserWindow.getAllWindows()[0];
