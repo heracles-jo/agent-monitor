@@ -57,6 +57,8 @@ import type {
 } from '../shared/types';
 import { useDashboardStore } from './store';
 import { ThemeSelector } from './ThemeSelector';
+import { LanguageSelector } from './LanguageSelector';
+import { activityText, formatCount, formatLocale, messages, useMessages } from './i18n';
 import { Dropdown } from './Dropdown';
 import { TraceWorkspace } from './TraceWorkspace';
 import { RollingNumber } from './RollingNumber';
@@ -195,33 +197,18 @@ const DEMO_SNAPSHOT: MonitorSnapshot = {
   ],
 };
 
-const PROVIDERS: Array<{ value: ProviderFilter; label: string }> = [
-  { value: 'all', label: 'All providers' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'claude', label: 'Claude Code' },
-  { value: 'pi', label: 'Pi' },
-  { value: 'hermes', label: 'Hermes' },
-  { value: 'unknown', label: 'Other' },
-];
+const PROVIDERS: ProviderFilter[] = ['all', 'codex', 'claude', 'pi', 'hermes', 'unknown'];
 
-const STATUS_META: Record<Agent['status'], { label: string; color: string; icon: typeof Activity }> = {
-  starting: { label: 'Starting', color: 'var(--status-starting)', icon: LoaderCircle },
-  active: { label: 'Active', color: 'var(--status-active)', icon: Activity },
-  idle: { label: 'Idle', color: 'var(--status-idle)', icon: PauseCircle },
-  finished: { label: 'Finished', color: 'var(--status-finished)', icon: CheckCircle2 },
-  error: { label: 'Error', color: 'var(--status-error)', icon: AlertCircle },
+const STATUS_META: Record<Agent['status'], { color: string; icon: typeof Activity }> = {
+  starting: { color: 'var(--status-starting)', icon: LoaderCircle },
+  active: { color: 'var(--status-active)', icon: Activity },
+  idle: { color: 'var(--status-idle)', icon: PauseCircle },
+  finished: { color: 'var(--status-finished)', icon: CheckCircle2 },
+  error: { color: 'var(--status-error)', icon: AlertCircle },
 };
 
-const TRACE_KIND_LABEL: Record<TraceEntry['kind'], string> = {
-  user: 'User',
-  assistant: 'Assistant',
-  thinking: 'Thinking',
-  'tool-call': 'Tool call',
-  'tool-result': 'Tool result',
-  usage: 'Usage',
-  error: 'Error',
-  event: 'Event',
-};
+/** Product names are the same in every language. */
+const HARNESS_NAMES: Partial<Record<AgentHarness, string>> = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi', hermes: 'Hermes' };
 
 function now() {
   return Date.now();
@@ -231,21 +218,22 @@ function formatNumber(value: number | undefined) {
   if (!value) return '0';
   if (value >= 1000000) return `${(value / 1000000).toFixed(1)}m`;
   if (value >= 1000) return `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}k`;
-  return value.toLocaleString();
+  return formatCount(value);
 }
 
 function formatExactNumber(value: number | undefined) {
-  return (value ?? 0).toLocaleString();
+  return formatCount(value ?? 0);
 }
 
 function formatRelative(timestamp: number | undefined) {
-  if (!timestamp) return 'unknown';
+  const { time } = messages();
+  if (!timestamp) return time.unknown;
   const seconds = Math.max(0, Math.round((now() - timestamp) / 1000));
-  if (seconds < 5) return 'just now';
-  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 5) return time.justNow;
+  if (seconds < 60) return time.secondsAgo(seconds);
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.round(minutes / 60)}h ago`;
+  if (minutes < 60) return time.minutesAgo(minutes);
+  return time.hoursAgo(Math.round(minutes / 60));
 }
 
 function formatDuration(start: number | undefined, end = now()) {
@@ -254,7 +242,7 @@ function formatDuration(start: number | undefined, end = now()) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainder = seconds % 60;
-  if (hours) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  if (hours) return messages().time.hoursMinutes(hours, String(minutes).padStart(2, '0'));
   return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
 }
 
@@ -262,8 +250,14 @@ function runSort(a: AgentRun, b: AgentRun) {
   return (b.lastActivityAt ?? b.startedAt ?? 0) - (a.lastActivityAt ?? a.startedAt ?? 0);
 }
 
-function providerLabel(value: AgentHarness) {
-  return PROVIDERS.find((item) => item.value === value)?.label ?? 'Unknown';
+function providerLabel(value: ProviderFilter) {
+  if (value === 'all') return messages().topbar.allProviders;
+  return HARNESS_NAMES[value] ?? messages().topbar.otherProvider;
+}
+
+function agentName(agent: Agent) {
+  const t = messages();
+  return agent.nickname || agent.role || (agent.type === 'main' ? t.mainAgent : t.subagent);
 }
 
 function sampleTrace(agent: Agent): TraceEntry[] {
@@ -277,13 +271,16 @@ function sampleTrace(agent: Agent): TraceEntry[] {
   ];
 }
 
+/** `detail` is the monitor's own message, shown as reported. */
+type RunLoadError = { kind: 'unsupported' | 'failed'; detail?: string };
+
 function useMonitorSnapshot() {
   const [nativeSnapshot, setNativeSnapshot] = useState<MonitorSnapshot>(EMPTY_SNAPSHOT);
   const [mode, setMode] = useState<SourceMode>(() => (typeof window !== 'undefined' && window.agentMonitor ? 'loading' : 'offline'));
   const [usingDemo, setUsingDemo] = useState(false);
   const [loadedRunId, setLoadedRunId] = useState<string>();
   const [loadingRunId, setLoadingRunId] = useState<string>();
-  const [runLoadError, setRunLoadError] = useState<string>();
+  const [runLoadError, setRunLoadError] = useState<RunLoadError>();
   const loadRequestRef = useRef(0);
 
   useEffect(() => {
@@ -346,7 +343,7 @@ function useMonitorSnapshot() {
     if (!bridge?.loadRun) {
       if (requestId === loadRequestRef.current) {
         setLoadingRunId(undefined);
-        setRunLoadError('This monitor bridge cannot load runs on demand.');
+        setRunLoadError({ kind: 'unsupported' });
       }
       return;
     }
@@ -359,7 +356,7 @@ function useMonitorSnapshot() {
     } catch (error) {
       if (requestId === loadRequestRef.current) {
         setLoadingRunId(undefined);
-        setRunLoadError(error instanceof Error ? error.message : 'The selected run could not be loaded.');
+        setRunLoadError({ kind: 'failed', ...(error instanceof Error ? { detail: error.message } : {}) });
       }
     }
   }, [usingDemo]);
@@ -459,12 +456,13 @@ function computeDagrePositions(agents: Agent[], edges: AgentEdge[]) {
 }
 
 function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
+  const t = useMessages();
   const { agent, pulse, arrived, onOpenTrace } = data;
   const status = STATUS_META[agent.status];
   const StatusIcon = status.icon;
-  const displayName = agent.nickname || agent.role || (agent.type === 'main' ? 'Main agent' : 'Subagent');
-  const model = agent.model || 'Model pending';
-  const effort = agent.reasoningEffort || 'default';
+  const displayName = agentName(agent);
+  const model = agent.model || t.modelPending;
+  const effort = agent.reasoningEffort || t.defaultEffort;
   const isMain = agent.type === 'main';
 
   return (
@@ -474,19 +472,19 @@ function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
       data-testid={`agent-node-${agent.id}`}
       data-agent-id={agent.id}
       data-agent-type={agent.type}
-      aria-label={`${displayName}, ${status.label}, ${model}`}
+      aria-label={`${displayName}, ${t.status[agent.status]}, ${model}`}
     >
       <Handle type="target" position={Position.Top} className="agent-node__handle" />
       <div className="agent-node__shine" />
       <header className="agent-node__header">
         <div className="agent-node__kind">{agent.harness.toUpperCase()}</div>
         <div className="agent-node__header-end">
-          <div className="agent-node__status" style={{ color: status.color }}><StatusIcon size={13} className={agent.status === 'starting' ? 'spin' : ''} />{status.label}</div>
+          <div className="agent-node__status" style={{ color: status.color }}><StatusIcon size={13} className={agent.status === 'starting' ? 'spin' : ''} />{t.status[agent.status]}</div>
           {onOpenTrace && <button
             type="button"
             className="agent-node__open nodrag nopan"
-            title="Open trace in tab"
-            aria-label={`Open ${displayName} trace in tab`}
+            title={t.graph.openInTab}
+            aria-label={t.graph.openAgentInTab(displayName)}
             onClick={(event) => { event.stopPropagation(); onOpenTrace(agent); }}
           ><SquareArrowOutUpRight size={12} /></button>}
         </div>
@@ -495,13 +493,13 @@ function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
         <div className="agent-node__name">{displayName}</div>
         <div className="agent-node__model">{model}<span className="agent-node__dot">·</span><span className="agent-node__effort">{effort}</span></div>
       </div>
-      <div className="agent-node__activity"><span>{agent.activity || 'Waiting for activity…'}</span></div>
+      <div className="agent-node__activity"><span>{activityText(agent.activity, t)}</span></div>
       <div className="agent-node__metrics">
-        <div><span>IN</span><strong>{formatNumber(agent.stats.inputTokens)}</strong></div>
-        <div><span>OUT</span><strong>{formatNumber(agent.stats.outputTokens)}</strong></div>
-        <div><span>TOOLS</span><strong>{formatNumber(agent.stats.toolCalls)}</strong></div>
+        <div><span>{t.graph.input}</span><strong>{formatNumber(agent.stats.inputTokens)}</strong></div>
+        <div><span>{t.graph.output}</span><strong>{formatNumber(agent.stats.outputTokens)}</strong></div>
+        <div><span>{t.graph.tools}</span><strong>{formatNumber(agent.stats.toolCalls)}</strong></div>
       </div>
-      <footer className="agent-node__footer"><span>{agent.role || (isMain ? 'main agent' : agent.type)}</span><span>{formatRelative(agent.lastActivityAt)}</span></footer>
+      <footer className="agent-node__footer"><span>{agent.role || (isMain ? t.mainAgent : t.agentTypes[agent.type])}</span><span>{formatRelative(agent.lastActivityAt)}</span></footer>
       <Handle type="source" position={Position.Bottom} className="agent-node__handle" />
     </article>
   );
@@ -539,6 +537,7 @@ type AgentGraphProps = {
 };
 
 function AgentGraph({ runId, agents, edges, selectedAgentId, onSelectAgent, onOpenTrace }: AgentGraphProps) {
+  const t = useMessages();
   const { fitView, setCenter, setViewport, getNodes, getViewport } = useReactFlow();
   const shellRef = useRef<HTMLDivElement>(null);
   const [layoutNonce, setLayoutNonce] = useState(0);
@@ -717,6 +716,13 @@ function AgentGraph({ runId, agents, edges, selectedAgentId, onSelectAgent, onOp
     if (node) void setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, { zoom: 1.05, duration: 520 });
   }, [getNodes, setCenter, visibleAgents]);
 
+  const ariaLabels = useMemo(() => ({
+    'controls.ariaLabel': t.graph.controls,
+    'controls.zoomIn.ariaLabel': t.graph.zoomIn,
+    'controls.zoomOut.ariaLabel': t.graph.zoomOut,
+    'controls.fitView.ariaLabel': t.graph.fitView,
+    'minimap.ariaLabel': t.graph.minimap,
+  }), [t]);
   const onNodeClick = useCallback((_: React.MouseEvent, node: AgentFlowNode) => onSelectAgent(node.id), [onSelectAgent]);
 
   return (
@@ -733,6 +739,7 @@ function AgentGraph({ runId, agents, edges, selectedAgentId, onSelectAgent, onOp
         onNodesChange={onNodesChange}
         onMoveStart={(event) => { if (event) userMovedViewportRef.current = true; }}
         onNodeDragStart={() => { userMovedViewportRef.current = true; }}
+        ariaLabelConfig={ariaLabels}
         proOptions={{ hideAttribution: true }}
         defaultEdgeOptions={{ type: 'spawn' }}
       >
@@ -746,59 +753,61 @@ function AgentGraph({ runId, agents, edges, selectedAgentId, onSelectAgent, onOp
         />
         <Controls className="graph-controls" showInteractive={false} />
         <Panel position="top-left" className="graph-toolbar">
-          <button type="button" onClick={fitGraph} title="Fit graph"><Maximize2 size={14} />Fit</button>
-          <button type="button" onClick={centerRoot} title="Center root agent"><Target size={14} />Root</button>
-          <button type="button" onClick={centerActive} title="Center active agent"><Zap size={14} />Active</button>
-          <button type="button" onClick={() => { positionsRef.current = {}; setLayoutNonce((value) => value + 1); }} title="Recalculate hierarchical layout"><Network size={14} />Auto layout</button>
+          <button type="button" onClick={fitGraph} title={t.graph.fitTitle}><Maximize2 size={14} />{t.graph.fit}</button>
+          <button type="button" onClick={centerRoot} title={t.graph.rootTitle}><Target size={14} />{t.graph.root}</button>
+          <button type="button" onClick={centerActive} title={t.graph.activeTitle}><Zap size={14} />{t.graph.active}</button>
+          <button type="button" onClick={() => { positionsRef.current = {}; setLayoutNonce((value) => value + 1); }} title={t.graph.autoLayoutTitle}><Network size={14} />{t.graph.autoLayout}</button>
         </Panel>
-        {!visibleAgents.length && <Panel position="top-center" className="graph-empty-hint"><Network size={17} /><span>No agents in this run yet</span></Panel>}
+        {!visibleAgents.length && <Panel position="top-center" className="graph-empty-hint"><Network size={17} /><span>{t.graph.noAgents}</span></Panel>}
       </ReactFlow>
     </div>
   );
 }
 
-function EmptyGraph({ mode, selectedRun, loading, loadError, onDemo, onRetry }: { mode: SourceMode; selectedRun?: AgentRun; loading: boolean; loadError?: string; onDemo: () => void; onRetry?: () => void }) {
+function EmptyGraph({ mode, selectedRun, loading, loadError, onDemo, onRetry }: { mode: SourceMode; selectedRun?: AgentRun; loading: boolean; loadError?: RunLoadError; onDemo: () => void; onRetry?: () => void }) {
+  const t = useMessages();
   const bridgeUnavailable = mode === 'offline';
   const noRunSelected = !bridgeUnavailable && !selectedRun && !loading && !loadError;
   const title = loading
-    ? 'Loading agent run…'
+    ? t.empty.loadingTitle
     : loadError
-      ? 'Could not load this run'
+      ? t.empty.errorTitle
       : noRunSelected
-        ? 'Select a run to load its agents'
+        ? t.empty.selectTitle
         : bridgeUnavailable
-          ? 'No native monitor connected'
-          : 'Waiting for agents';
+          ? t.empty.offlineTitle
+          : t.empty.waitingTitle;
   const description = loading
-    ? 'Reading the selected trace and building its agent topology.'
+    ? t.empty.loadingBody
     : loadError
-      ? loadError
+      ? loadError.kind === 'unsupported' ? t.empty.unsupportedBody : loadError.detail ?? t.empty.errorBody
       : noRunSelected
-        ? 'Choose a recent run from the sidebar to inspect its agents. Startup only loads the lightweight run inventory.'
+        ? t.empty.selectBody
         : bridgeUnavailable
-          ? 'The desktop bridge is not available in this browser session. Connect the monitor bridge or load a sample graph to explore the workspace.'
-          : 'The run is loaded, but no agent records are available yet.';
+          ? t.empty.offlineBody
+          : t.empty.waitingBody;
   return (
     <div className="empty-state">
       {(loading || loadError) && <div className="empty-state__glyph">{loading ? <LoaderCircle size={34} strokeWidth={1.4} className="spin" /> : <TriangleAlert size={34} strokeWidth={1.4} />}</div>}
       <h2>{title}</h2>
       <p>{description}</p>
-      {loadError && onRetry ? <button type="button" className="button button--primary" onClick={onRetry}><RefreshCw size={15} />Retry loading run</button> : <button type="button" className="button button--primary" onClick={onDemo}><Play size={15} fill="currentColor" />Load demo mode</button>}
-      <span className="empty-state__caption">Demo mode uses local sample data and is clearly marked above.</span>
+      {loadError && onRetry ? <button type="button" className="button button--primary" onClick={onRetry}><RefreshCw size={15} />{t.empty.retry}</button> : <button type="button" className="button button--primary" onClick={onDemo}><Play size={15} fill="currentColor" />{t.empty.loadDemo}</button>}
+      <span className="empty-state__caption">{t.empty.demoNote}</span>
     </div>
   );
 }
 
 function TraceList({ entries, loading }: { entries: TraceEntry[]; loading: boolean }) {
-  if (loading) return <div className="trace-placeholder"><LoaderCircle size={16} className="spin" />Loading normalized trace…</div>;
-  if (!entries.length) return <div className="trace-placeholder">No normalized trace entries are available for this agent.</div>;
+  const t = useMessages();
+  if (loading) return <div className="trace-placeholder"><LoaderCircle size={16} className="spin" />{t.trace.loading}</div>;
+  if (!entries.length) return <div className="trace-placeholder">{t.trace.empty}</div>;
   return (
     <div className="trace-list">
       {entries.map((entry) => (
         <div className={`trace-entry trace-entry--${entry.kind}`} key={entry.id}>
           <div className="trace-entry__rail"><span /></div>
           <div className="trace-entry__body">
-            <div className="trace-entry__meta"><span>{TRACE_KIND_LABEL[entry.kind]}</span><time>{entry.timestamp ? new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</time></div>
+            <div className="trace-entry__meta"><span>{t.traceKinds[entry.kind]}</span><time>{entry.timestamp ? new Date(entry.timestamp).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</time></div>
             <p>{entry.text}</p>
           </div>
         </div>
@@ -812,9 +821,10 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 function AgentDetails({ agent, onClose, onExpand, mode }: { agent?: Agent; onClose: () => void; onExpand: (agent: Agent) => void; mode: SourceMode }) {
+  const t = useMessages();
   const [trace, setTrace] = useState<TraceEntry[]>([]);
   const [loadingTrace, setLoadingTrace] = useState(false);
-  const [traceError, setTraceError] = useState<string>();
+  const [traceError, setTraceError] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const requestIdRef = useRef(0);
   const agentId = agent?.id;
@@ -829,7 +839,7 @@ function AgentDetails({ agent, onClose, onExpand, mode }: { agent?: Agent; onClo
     }
 
     setLoadingTrace(true);
-    setTraceError(undefined);
+    setTraceError(false);
     const bridge = typeof window !== 'undefined' ? window.agentMonitor : undefined;
     if (mode === 'demo' || !bridge) {
       const timer = window.setTimeout(() => {
@@ -851,7 +861,7 @@ function AgentDetails({ agent, onClose, onExpand, mode }: { agent?: Agent; onClo
       .catch(() => {
         if (!cancelled && requestId === requestIdRef.current) {
           setTrace([]);
-          setTraceError('Trace could not be loaded from the native monitor.');
+          setTraceError(true);
           setLoadingTrace(false);
         }
       });
@@ -862,31 +872,32 @@ function AgentDetails({ agent, onClose, onExpand, mode }: { agent?: Agent; onClo
   if (!agent) return null;
   const status = STATUS_META[agent.status];
   const StatusIcon = status.icon;
-  const title = agent.nickname || agent.role || (agent.type === 'main' ? 'Main agent' : 'Subagent');
+  const title = agentName(agent);
 
   return (
     <aside className="details-pane">
-      <div className="details-pane__topline"><span className="eyebrow">Agent detail</span><div className="details-pane__actions"><button type="button" className="icon-button" onClick={() => onExpand(agent)} title="Expand trace" aria-label="Expand trace"><Maximize2 size={17} /></button><button type="button" className="icon-button" onClick={onClose} title="Close details"><PanelRightClose size={17} /></button></div></div>
-      <div className="details-pane__heading"><div><h2>{title}</h2><p>{agent.type === 'main' ? 'Root session' : agent.role || agent.type}</p></div><span className="details-status" style={{ color: status.color }}><StatusIcon size={14} />{status.label}</span></div>
-      <div className="details-chip-row"><span className="chip chip--muted">{providerLabel(agent.harness)}</span><span className="chip chip--muted">{agent.model || 'Model pending'}</span><span className="chip chip--muted">{agent.reasoningEffort || 'default'}</span></div>
+      <div className="details-pane__topline"><span className="eyebrow">{t.details.heading}</span><div className="details-pane__actions"><button type="button" className="icon-button" onClick={() => onExpand(agent)} title={t.details.expand} aria-label={t.details.expand}><Maximize2 size={17} /></button><button type="button" className="icon-button" onClick={onClose} title={t.details.close} aria-label={t.details.close}><PanelRightClose size={17} /></button></div></div>
+      <div className="details-pane__heading"><div><h2>{title}</h2><p>{agent.type === 'main' ? t.details.rootSession : agent.role || t.agentTypes[agent.type]}</p></div><span className="details-status" style={{ color: status.color }}><StatusIcon size={14} />{t.status[agent.status]}</span></div>
+      <div className="details-chip-row"><span className="chip chip--muted">{providerLabel(agent.harness)}</span><span className="chip chip--muted">{agent.model || t.modelPending}</span><span className="chip chip--muted">{agent.reasoningEffort || t.defaultEffort}</span></div>
 
-      <section className="details-section"><div className="details-section__label">Session metadata</div><dl className="details-list"><div><dt>Harness</dt><dd>{providerLabel(agent.harness)}</dd></div><div><dt>Provider</dt><dd>{agent.provider || '—'}</dd></div><div><dt>Role</dt><dd>{agent.role || agent.type}</dd></div><div><dt>Last activity</dt><dd>{formatRelative(agent.lastActivityAt)}</dd></div><div><dt>Duration</dt><dd>{formatDuration(agent.createdAt)}</dd></div></dl></section>
-      <section className="details-section"><div className="details-section__label">Usage</div><div className="detail-metric-grid"><Metric label="Input" value={formatExactNumber(agent.stats.inputTokens)} /><Metric label="Output" value={formatExactNumber(agent.stats.outputTokens)} /><Metric label="Tool calls" value={formatExactNumber(agent.stats.toolCalls)} /><Metric label="Errors" value={formatExactNumber(agent.stats.errors)} /></div></section>
-      <section className="details-section details-section--trace"><div className="details-section__title"><div><div className="details-section__label">Normalized trace</div><span>Live events from this session</span></div><button type="button" className="trace-open-button" title="Refresh trace" onClick={() => setRefreshNonce((value) => value + 1)}><RefreshCw size={13} /></button></div>{traceError ? <div className="trace-placeholder trace-placeholder--error"><AlertCircle size={14} />{traceError}</div> : <TraceList entries={trace} loading={loadingTrace} />}</section>
-      <div className="details-pane__footer"><span><CircleDot size={11} />{agent.threadId ? `thread ${agent.threadId.slice(0, 12)}` : 'thread id unavailable'}</span><button type="button" className="button button--quiet" onClick={() => onExpand(agent)}>Open trace in tab</button></div>
+      <section className="details-section"><div className="details-section__label">{t.details.metadata}</div><dl className="details-list"><div><dt>{t.details.harness}</dt><dd>{providerLabel(agent.harness)}</dd></div><div><dt>{t.details.modelProvider}</dt><dd>{agent.provider || '—'}</dd></div><div><dt>{t.details.role}</dt><dd>{agent.role || t.agentTypes[agent.type]}</dd></div><div><dt>{t.details.lastActivity}</dt><dd>{formatRelative(agent.lastActivityAt)}</dd></div><div><dt>{t.details.duration}</dt><dd>{formatDuration(agent.createdAt)}</dd></div></dl></section>
+      <section className="details-section"><div className="details-section__label">{t.details.usage}</div><div className="detail-metric-grid"><Metric label={t.details.input} value={formatExactNumber(agent.stats.inputTokens)} /><Metric label={t.details.output} value={formatExactNumber(agent.stats.outputTokens)} /><Metric label={t.details.toolCalls} value={formatExactNumber(agent.stats.toolCalls)} /><Metric label={t.details.errors} value={formatExactNumber(agent.stats.errors)} /></div></section>
+      <section className="details-section details-section--trace"><div className="details-section__title"><div><div className="details-section__label">{t.details.trace}</div><span>{t.details.traceHint}</span></div><button type="button" className="trace-open-button" title={t.details.refresh} aria-label={t.details.refresh} onClick={() => setRefreshNonce((value) => value + 1)}><RefreshCw size={13} /></button></div>{traceError ? <div className="trace-placeholder trace-placeholder--error"><AlertCircle size={14} />{t.trace.loadFailed}</div> : <TraceList entries={trace} loading={loadingTrace} />}</section>
+      <div className="details-pane__footer"><span><CircleDot size={11} />{agent.threadId ? t.details.thread(agent.threadId.slice(0, 12)) : t.details.noThread}</span><button type="button" className="button button--quiet" onClick={() => onExpand(agent)}>{t.details.openInTab}</button></div>
     </aside>
   );
 }
 
 function Sidebar({ runs, agents, selectedRunId, loadedRunId, runTokenSummaries, onSelectRun, onDemo, usingDemo, watching, errors, loadingRunId }: { runs: AgentRun[]; agents: Agent[]; selectedRunId?: string; loadedRunId?: string; runTokenSummaries: Record<string, RunTokenSummary>; onSelectRun: (id: string) => void; onDemo: () => void; usingDemo: boolean; watching: boolean; errors: string[]; loadingRunId?: string }) {
-  const watcherTitle = usingDemo ? 'Demo stream' : watching ? 'Trace watcher' : 'Watcher paused';
-  const watcherSubtitle = usingDemo ? 'sample data loaded' : errors.length ? `${errors.length} monitor issue${errors.length === 1 ? '' : 's'}` : watching ? 'listening locally' : 'monitor connected';
+  const t = useMessages();
+  const watcherTitle = usingDemo ? t.sidebar.demoStream : watching ? t.sidebar.watcher : t.sidebar.watcherPaused;
+  const watcherSubtitle = usingDemo ? t.sidebar.demoLoaded : errors.length ? t.workspace.issues(errors.length) : watching ? t.sidebar.listening : t.sidebar.connected;
   return (
     <aside className="sidebar">
       <div className="brand"><div className="brand__name">Agent Monitor</div></div>
-      <div className="sidebar__nav"><button type="button" className="sidebar-link sidebar-link--active">Overview<span className="sidebar-link__shortcut">⌘ 1</span></button><button type="button" className="sidebar-link">Agent topology<span className="sidebar-link__count">{agents.length}</span></button></div>
+      <div className="sidebar__nav"><button type="button" className="sidebar-link sidebar-link--active">{t.sidebar.overview}<span className="sidebar-link__shortcut">⌘ 1</span></button><button type="button" className="sidebar-link">{t.sidebar.topology}<span className="sidebar-link__count">{agents.length}</span></button></div>
       <div className="sidebar__section">
-        <div className="sidebar__section-head"><span>Recent runs</span><span className="sidebar__section-count">{runs.length}</span></div>
+        <div className="sidebar__section-head"><span>{t.sidebar.recentRuns}</span><span className="sidebar__section-count">{runs.length}</span></div>
         <div className="run-list">
           {runs.map((run) => {
             const selected = run.id === selectedRunId;
@@ -896,20 +907,20 @@ function Sidebar({ runs, agents, selectedRunId, loadedRunId, runTokenSummaries, 
             const tokenTotal = (summary?.input ?? 0) + (summary?.output ?? 0);
             const stale = Boolean(summary && !loaded && run.lastActivityAt && summary.lastActivityAt && run.lastActivityAt > summary.lastActivityAt);
             const tokenTitle = loaded
-              ? 'Input plus output tokens for the loaded run.'
+              ? t.sidebar.tokensLoaded
               : summary
                 ? stale
-                  ? 'This token total is from the last loaded snapshot; the run has since updated.'
-                  : 'Input plus output tokens from the last loaded snapshot.'
-                : 'Load this run to see input plus output tokens.';
+                  ? t.sidebar.tokensStale
+                  : t.sidebar.tokensSnapshot
+                : t.sidebar.tokensNotLoaded;
             return <button key={run.id} type="button" className={`run-item ${selected ? 'run-item--selected' : ''} ${loading ? 'run-item--loading' : ''}`} onClick={() => onSelectRun(run.id)} aria-busy={loading}>
               <span className="run-item__body">
-                <span className="run-item__title"><strong>{providerLabel(run.harness)}</strong><span>{runAgentCount(run, agents)} agents</span></span>
-                <span className="run-item__path" title={run.cwd || run.title || 'Current workspace'}>{run.title || run.cwd?.split('/').filter(Boolean).pop() || 'Current workspace'}</span>
+                <span className="run-item__title"><strong>{providerLabel(run.harness)}</strong><span>{t.agents(runAgentCount(run, agents))}</span></span>
+                <span className="run-item__path" title={run.cwd || run.title || t.sidebar.currentWorkspace}>{run.title || run.cwd?.split('/').filter(Boolean).pop() || t.sidebar.currentWorkspace}</span>
                 <span className="run-item__meta">
-                  <span className="run-item__time">{loading ? 'loading agents…' : formatRelative(run.lastActivityAt ?? run.startedAt)}</span>
+                  <span className="run-item__time">{loading ? t.sidebar.loadingAgents : formatRelative(run.lastActivityAt ?? run.startedAt)}</span>
                   <span className={`run-item__tokens ${!summary && !loaded ? 'run-item__tokens--unknown' : ''} ${stale ? 'run-item__tokens--stale' : ''}`} title={tokenTitle}>
-                    {loaded || summary ? <><RollingNumber value={tokenTotal} /> tokens{stale ? ' · last loaded' : ''}</> : 'Load to see tokens'}
+                    {loaded || summary ? <><RollingNumber value={tokenTotal} /> {t.sidebar.tokens}{stale ? ` · ${t.sidebar.lastLoaded}` : ''}</> : t.sidebar.loadToSeeTokens}
                   </span>
                 </span>
               </span>
@@ -917,14 +928,15 @@ function Sidebar({ runs, agents, selectedRunId, loadedRunId, runTokenSummaries, 
             </button>;
           })}
         </div>
-        {!runs.length && <div className="sidebar__empty">No runs discovered yet.</div>}
+        {!runs.length && <div className="sidebar__empty">{t.sidebar.noRuns}</div>}
       </div>
-      <div className="sidebar__bottom"><div className="sidebar__watching"><span className={`watching-dot ${usingDemo ? 'watching-dot--demo' : ''} ${!usingDemo && errors.length ? 'watching-dot--warning' : ''}`} /><div><strong>{watcherTitle}</strong><span>{watcherSubtitle}</span></div><button type="button" title="Load demo stream" onClick={onDemo}>Demo</button></div><div className="sidebar__tip"><span>Click an agent to inspect its normalized trace.</span></div></div>
+      <div className="sidebar__bottom"><div className="sidebar__watching"><span className={`watching-dot ${usingDemo ? 'watching-dot--demo' : ''} ${!usingDemo && errors.length ? 'watching-dot--warning' : ''}`} /><div><strong>{watcherTitle}</strong><span>{watcherSubtitle}</span></div><button type="button" title={t.sidebar.loadDemo} onClick={onDemo}>{t.sidebar.demo}</button></div><div className="sidebar__tip"><span>{t.sidebar.tip}</span></div></div>
     </aside>
   );
 }
 
 function App() {
+  const t = useMessages();
   const [traceTabs, setTraceTabs] = useState<Agent[]>([]);
   const [activeTraceId, setActiveTraceId] = useState<string | null>(null);
   const [runTokenSummaries, setRunTokenSummaries] = useState<Record<string, RunTokenSummary>>({});
@@ -1003,14 +1015,14 @@ function App() {
   const monitorHasErrors = mode !== 'demo' && sourceSnapshot.errors.length > 0;
   const isWatching = watcherLive || mode === 'demo';
   const statusLabel = mode === 'demo'
-    ? 'DEMO MODE'
+    ? t.topbar.demo
     : mode === 'loading'
-      ? 'CONNECTING'
+      ? t.topbar.connecting
       : mode === 'offline'
-        ? 'OFFLINE'
+        ? t.topbar.offline
         : sourceSnapshot.watching
-          ? monitorHasErrors ? 'LIVE · ISSUES' : 'LIVE'
-          : 'CONNECTED';
+          ? monitorHasErrors ? t.topbar.liveIssues : t.topbar.live
+          : t.topbar.connected;
 
   const handleDemo = useCallback(() => {
     setTraceTabs([]);
@@ -1040,8 +1052,8 @@ function App() {
     <div className="app-shell">
       {!expandedAgent && <Sidebar runs={runs} agents={agents} selectedRunId={selectedRun?.id} loadedRunId={loadedRunId} runTokenSummaries={runTokenSummaries} onSelectRun={handleRunSelect} onDemo={handleDemo} usingDemo={usingDemo} watching={sourceSnapshot.watching} errors={sourceSnapshot.errors} loadingRunId={loadingRunId} />}
       <main className="workspace">
-        <header className="topbar"><div className="topbar__context"><span className="topbar__section-label">Workspace</span><span className="topbar__slash">/</span><span className="topbar__current">{selectedRun?.cwd?.split('/').filter(Boolean).pop() || 'Agent activity'}</span></div><div className="topbar__controls"><ThemeSelector /><Dropdown label="Provider" value={providerFilter} options={PROVIDERS.map(provider => ({ value: provider.value, label: provider.label }))} onChange={value => setProviderFilter(value as ProviderFilter)} /><Dropdown label="Run" value={selectedRun?.id ?? ''} placeholder="Select a run" wide options={runs.map(run => ({ value: run.id, label: run.title || run.cwd?.split('/').filter(Boolean).pop() || 'workspace', description: `${providerLabel(run.harness)} · ${runAgentCount(run, agents)} agents · ${formatRelative(run.lastActivityAt ?? run.startedAt)}` }))} onChange={handleRunSelect} /><span className={`live-badge live-badge--${mode} ${monitorHasErrors ? 'live-badge--warning' : ''}`}>{isWatching ? <Radio size={13} className="live-badge__radio" /> : monitorHasErrors ? <TriangleAlert size={13} /> : <CircleDot size={13} />}{statusLabel}</span>{usingDemo && <button type="button" className="button button--tiny" onClick={handleReturnLive} disabled={!window.agentMonitor}>Return to live</button>}</div></header>
-        {traceTabs.length > 0 && <div className="workspace-tabs" role="tablist" aria-label="Workspace views" onKeyDown={event => {
+        <header className="topbar"><div className="topbar__context"><span className="topbar__section-label">{t.topbar.workspace}</span><span className="topbar__slash">/</span><span className="topbar__current">{selectedRun?.cwd?.split('/').filter(Boolean).pop() || t.topbar.agentActivity}</span></div><div className="topbar__controls"><LanguageSelector /><ThemeSelector /><Dropdown label={t.topbar.provider} value={providerFilter} options={PROVIDERS.map(provider => ({ value: provider, label: providerLabel(provider) }))} onChange={value => setProviderFilter(value as ProviderFilter)} /><Dropdown label={t.topbar.run} value={selectedRun?.id ?? ''} placeholder={t.topbar.selectRun} wide options={runs.map(run => ({ value: run.id, label: run.title || run.cwd?.split('/').filter(Boolean).pop() || t.topbar.unnamedWorkspace, description: `${providerLabel(run.harness)} · ${t.agents(runAgentCount(run, agents))} · ${formatRelative(run.lastActivityAt ?? run.startedAt)}` }))} onChange={handleRunSelect} /><span className={`live-badge live-badge--${mode} ${monitorHasErrors ? 'live-badge--warning' : ''}`}>{isWatching ? <Radio size={13} className="live-badge__radio" /> : monitorHasErrors ? <TriangleAlert size={13} /> : <CircleDot size={13} />}{statusLabel}</span>{usingDemo && <button type="button" className="button button--tiny" onClick={handleReturnLive} disabled={!window.agentMonitor}>{t.topbar.returnToLive}</button>}</div></header>
+        {traceTabs.length > 0 && <div className="workspace-tabs" role="tablist" aria-label={t.workspace.views} onKeyDown={event => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
           const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
           const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
@@ -1050,15 +1062,15 @@ function App() {
           const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
           tabs[next]?.focus(); tabs[next]?.click();
         }}>
-          <button type="button" role="tab" className="workspace-tab" aria-selected={!activeTraceId} aria-controls="graph-panel" onClick={() => setActiveTraceId(null)}>Graph</button>
+          <button type="button" role="tab" className="workspace-tab" aria-selected={!activeTraceId} aria-controls="graph-panel" onClick={() => setActiveTraceId(null)}>{t.workspace.graph}</button>
           {traceTabs.map(agent => <div className="workspace-tab-group" data-active={agent.id === activeTraceId} key={agent.id}>
-            <button type="button" role="tab" className="workspace-tab workspace-tab--trace" aria-selected={agent.id === activeTraceId} aria-controls="expanded-trace-panel" onClick={() => setActiveTraceId(agent.id)} title={agent.nickname || agent.role || 'Main agent'}>Trace · {agent.nickname || agent.role || 'Main agent'}</button>
-            <button type="button" className="workspace-tab-close" aria-label={`Close trace ${agent.nickname || agent.role || 'Main agent'}`} onClick={() => closeTrace(agent.id)}><X size={13} /></button>
+            <button type="button" role="tab" className="workspace-tab workspace-tab--trace" aria-selected={agent.id === activeTraceId} aria-controls="expanded-trace-panel" onClick={() => setActiveTraceId(agent.id)} title={agentName(agent)}>{t.workspace.traceTab(agentName(agent))}</button>
+            <button type="button" className="workspace-tab-close" aria-label={t.workspace.closeTrace(agentName(agent))} onClick={() => closeTrace(agent.id)}><X size={13} /></button>
           </div>)}
         </div>}
         <div id="graph-panel" className="workspace-graph-view" style={expandedAgent ? { display: 'none' } : undefined}>
-        <div className="workspace__subbar"><div><h1>Agent topology</h1><p>{selectedRun && runIsLoaded ? `${runAgents.length} agents · ${runEdges.length} spawn relationships` : selectedRun ? 'Select run loading in progress' : 'Select a run to load its agents'}</p></div><div className="workspace__subbar-center">{showRunTokens && <RunTokenDetails key={selectedRun?.id} agents={runAgents} />}</div><div className="workspace__subbar-right"><span className="refresh-label"><RefreshCw size={12} className={isWatching ? 'refresh-label__spin' : ''} />{monitorHasErrors ? `${sourceSnapshot.errors.length} monitor issue${sourceSnapshot.errors.length === 1 ? '' : 's'}` : loadingRunId ? 'Loading selected run' : isWatching ? `Updated ${formatRelative(selectedRun?.lastActivityAt)}` : mode === 'live' ? 'Watcher paused' : 'Waiting for monitor'}</span><button type="button" className="icon-button icon-button--search" title="Search agents"><Search size={16} /></button></div></div>
-        {monitorHasErrors && <div className="monitor-error-strip" role="status"><TriangleAlert size={14} /><span><strong>Monitor issue{sourceSnapshot.errors.length === 1 ? '' : 's'}:</strong> {sourceSnapshot.errors[0]}</span>{sourceSnapshot.errors.length > 1 && <span className="monitor-error-strip__count">+{sourceSnapshot.errors.length - 1} more</span>}</div>}
+        <div className="workspace__subbar"><div><h1>{t.workspace.title}</h1><p>{selectedRun && runIsLoaded ? t.workspace.summary(runAgents.length, runEdges.length) : selectedRun ? t.workspace.loading : t.workspace.selectRun}</p></div><div className="workspace__subbar-center">{showRunTokens && <RunTokenDetails key={selectedRun?.id} agents={runAgents} />}</div><div className="workspace__subbar-right"><span className="refresh-label"><RefreshCw size={12} className={isWatching ? 'refresh-label__spin' : ''} />{monitorHasErrors ? t.workspace.issues(sourceSnapshot.errors.length) : loadingRunId ? t.workspace.loading : isWatching ? t.workspace.updated(formatRelative(selectedRun?.lastActivityAt)) : mode === 'live' ? t.workspace.watcherPaused : t.workspace.waiting}</span><button type="button" className="icon-button icon-button--search" title={t.workspace.searchAgents} aria-label={t.workspace.searchAgents}><Search size={16} /></button></div></div>
+        {monitorHasErrors && <div className="monitor-error-strip" role="status"><TriangleAlert size={14} /><span><strong>{t.workspace.issueHeading(sourceSnapshot.errors.length)}</strong> {sourceSnapshot.errors[0]}</span>{sourceSnapshot.errors.length > 1 && <span className="monitor-error-strip__count">{t.workspace.moreIssues(sourceSnapshot.errors.length - 1)}</span>}</div>}
         <div className="workspace__body">
           <section className={`canvas-panel ${selectedAgent ? 'canvas-panel--with-details' : ''}`}>
             {hasGraph ? <AgentGraph runId={selectedRun?.id} agents={runAgents} edges={runEdges} selectedAgentId={selectedAgentId} onSelectAgent={selectAgent} onOpenTrace={openTrace} /> : <EmptyGraph mode={mode} selectedRun={selectedRun} loading={Boolean(loadingRunId && loadingRunId === selectedRun?.id)} loadError={selectedRun?.id === selectedRunId ? runLoadError : undefined} onDemo={handleDemo} onRetry={selectedRun ? () => handleRunSelect(selectedRun.id) : undefined} />}
@@ -1066,7 +1078,7 @@ function App() {
           {selectedAgent && <AgentDetails agent={selectedAgent} onClose={() => selectAgent(null)} onExpand={openTrace} mode={mode} />}
         </div>
         </div>
-        {expandedAgent && <div id="expanded-trace-panel" role="tabpanel" aria-label="Expanded trace" className="workspace-trace-panel"><TraceWorkspace key={expandedAgent.id} agent={expandedAgent} agents={agents.filter(agent => agent.runId === expandedAgent.runId)} onOpenAgent={openTrace} onOpenAgents={openTraces} demo={usingDemo} /></div>}
+        {expandedAgent && <div id="expanded-trace-panel" role="tabpanel" aria-label={t.workspace.expandedTrace} className="workspace-trace-panel"><TraceWorkspace key={expandedAgent.id} agent={expandedAgent} agents={agents.filter(agent => agent.runId === expandedAgent.runId)} onOpenAgent={openTrace} onOpenAgents={openTraces} demo={usingDemo} /></div>}
       </main>
     </div>
   );

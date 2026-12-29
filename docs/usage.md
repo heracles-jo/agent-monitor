@@ -2,7 +2,9 @@
 
 **English** | [한국어](usage.ko.md) | [日本語](usage.ja.md) | [简体中文](usage.zh-CN.md)
 
-Use the **Theme** selector in the top bar to choose **Green** (default), **Charcoal**, or **Light**. The choice is saved locally and restored on the next launch. Sidebar rows and section titles use text without decorative icons. Theme, provider, and run pickers use custom keyboard-accessible menus.
+Use the **Theme** selector in the top bar to choose **Green** (default), **Charcoal**, or **Light**. The choice is saved locally and restored on the next launch. Sidebar rows and section titles use text without decorative icons. Language, theme, provider, and run pickers use custom keyboard-accessible menus.
+
+Use the **Language** menu next to it to switch between English, Korean, Japanese, and Simplified Chinese. The app follows your system language at first and falls back to English. Trace content, model names, and error details reported by the system stay as recorded.
 
 Use **Expand trace** or **Open trace in tab** in the details panel to read entries across the full window. Trace tabs use conversation cards with collapsible thinking and tool groups. Tool inputs and results are paired by their call IDs, including interleaved results; unmatched outputs remain visible. Search and event-kind filters keep matching conversation context together. Consecutive cumulative thinking summaries collapse into one block with an update count. Refresh reloads the recent entries, and the Graph tab returns to the canvas.
 

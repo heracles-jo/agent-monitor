@@ -3,6 +3,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Home } from 'luci
 import type { Agent, AgentHarness, TraceEntry } from '../shared/types';
 import { Dropdown } from './Dropdown';
 import { Markdown } from './Markdown';
+import { formatCount, messages, useMessages } from './i18n';
 import {
   conversationDuration,
   conversationUsage,
@@ -17,25 +18,6 @@ import './TraceWorkspace.css';
 
 const MAX_RECENT_ENTRIES = 200;
 
-const TRACE_KIND_LABEL: Record<TraceEntry['kind'], string> = {
-  user: 'User',
-  assistant: 'Assistant',
-  thinking: 'Thinking',
-  'tool-call': 'Tool call',
-  'tool-result': 'Tool result',
-  usage: 'Usage',
-  error: 'Error',
-  event: 'Event',
-};
-
-const STATUS_LABEL: Record<Agent['status'], string> = {
-  starting: 'Starting',
-  active: 'Active',
-  idle: 'Idle',
-  finished: 'Finished',
-  error: 'Error',
-};
-
 const STATUS_COLOR: Record<Agent['status'], string> = {
   starting: 'var(--status-starting)',
   active: 'var(--status-active)',
@@ -44,22 +26,17 @@ const STATUS_COLOR: Record<Agent['status'], string> = {
   error: 'var(--status-error)',
 };
 
-const HARNESS_LABEL: Record<AgentHarness, string> = {
+const HARNESS_LABEL: Partial<Record<AgentHarness, string>> = {
   codex: 'Codex',
   claude: 'Claude Code',
   pi: 'Pi',
   hermes: 'Hermes',
-  unknown: 'Agent',
 };
 
-const TRACE_KINDS = Object.keys(TRACE_KIND_LABEL) as TraceEntry['kind'][];
+const TRACE_KINDS: TraceEntry['kind'][] = ['user', 'assistant', 'thinking', 'tool-call', 'tool-result', 'usage', 'error', 'event'];
 
 type TraceOrder = 'oldest' | 'newest';
 const ORDER_STORAGE_KEY = 'agent-monitor.trace-order';
-const ORDER_OPTIONS = [
-  { value: 'oldest', label: 'Oldest first' },
-  { value: 'newest', label: 'Newest first' },
-];
 
 function readOrder(): TraceOrder {
   try {
@@ -79,7 +56,8 @@ type DisclosureProps = {
 };
 
 function titleFor(agent: Agent) {
-  return agent.nickname || agent.role || (agent.type === 'main' ? 'Main agent' : 'Subagent');
+  const t = messages();
+  return agent.nickname || agent.role || (agent.type === 'main' ? t.mainAgent : t.subagent);
 }
 
 function capitalize(text: string) {
@@ -87,7 +65,7 @@ function capitalize(text: string) {
 }
 
 function subagentLabel(agent: Agent) {
-  return `${capitalize(agent.role || 'Subagent')} · ${agent.nickname || agent.id.slice(-8)}`;
+  return `${capitalize(agent.role || messages().subagent)} · ${agent.nickname || agent.id.slice(-8)}`;
 }
 
 function isoFor(timestamp: number | undefined) {
@@ -157,17 +135,12 @@ function preview(text: string, length = 180) {
 }
 
 function groupLabel(kind: ConversationGroup['kind']) {
-  if (kind === 'assistant') return 'Assistant';
-  if (kind === 'user') return 'User';
-  if (kind === 'tool') return 'Tool result';
-  if (kind === 'usage') return 'Usage';
-  if (kind === 'error') return 'Error';
-  return 'Event';
+  return messages().traceKinds[kind === 'tool' ? 'tool-result' : kind];
 }
 
 function toolStatus(tool: ConversationTool) {
-  if (!tool.result) return { label: 'no result', tone: 'pending' };
-  return tool.result.kind === 'error' ? { label: 'error', tone: 'error' } : { label: 'complete', tone: 'complete' };
+  const tone = !tool.result ? 'pending' : tool.result.kind === 'error' ? 'error' : 'complete';
+  return { label: messages().trace.toolStatus[tone], tone };
 }
 
 export interface TraceWorkspaceProps {
@@ -181,10 +154,11 @@ export interface TraceWorkspaceProps {
 }
 
 export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, demo = false }: TraceWorkspaceProps) {
+  const t = useMessages();
   const searchId = useId();
   const [entries, setEntries] = useState<TraceEntryDetails[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<'unavailable' | 'loadFailed'>();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<string>('all');
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -210,7 +184,7 @@ export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, 
     const bridge = typeof window === 'undefined' ? undefined : window.agentMonitor;
     if (!bridge) {
       setLoading(false);
-      setError('The native monitor is unavailable in this browser session.');
+      setError('unavailable');
       return () => {
         cancelled = true;
       };
@@ -226,7 +200,7 @@ export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, 
         if (cancelled) return;
         setEntries([]);
         setLoading(false);
-        setError('Trace could not be loaded from the native monitor.');
+        setError('loadFailed');
       });
 
     return () => {
@@ -235,9 +209,9 @@ export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, 
   }, [agent.id, demo, refreshNonce]);
 
   const kindOptions = useMemo(() => [
-    { value: 'all', label: 'All kinds' },
-    ...TRACE_KINDS.map((traceKind) => ({ value: traceKind, label: TRACE_KIND_LABEL[traceKind] })),
-  ], []);
+    { value: 'all', label: t.trace.allKinds },
+    ...TRACE_KINDS.map((traceKind) => ({ value: traceKind, label: t.traceKinds[traceKind] })),
+  ], [t]);
 
   const recentEntries = entries.length > MAX_RECENT_ENTRIES ? entries.slice(-MAX_RECENT_ENTRIES) : entries;
   const groups = useMemo(() => groupTraceEntries(recentEntries), [recentEntries]);
@@ -285,18 +259,18 @@ export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, 
               <input
                 id={searchId}
                 type="search"
-                aria-label="Search trace"
+                aria-label={t.trace.search}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search conversation, tool, or result"
+                placeholder={t.trace.searchPlaceholder}
                 autoComplete="off"
               />
             </div>
-            <Dropdown label="Kind" value={kind} options={kindOptions} onChange={setKind} />
+            <Dropdown label={t.trace.kind} value={kind} options={kindOptions} onChange={setKind} />
             <Dropdown
-              label="Order"
+              label={t.trace.order}
               value={order}
-              options={ORDER_OPTIONS}
+              options={[{ value: 'oldest', label: t.trace.oldest }, { value: 'newest', label: t.trace.newest }]}
               onChange={(value) => {
                 const next = value === 'newest' ? 'newest' : 'oldest';
                 setOrder(next);
@@ -304,36 +278,36 @@ export function TraceWorkspace({ agent, agents = [], onOpenAgent, onOpenAgents, 
               }}
             />
             <div className="trace-workspace__count" aria-live="polite">
-              {filteredGroups.length} of {groups.length} conversations
+              {t.trace.count(filteredGroups.length, groups.length)}
             </div>
           </div>
 
           {isBounded && (
             <p className="trace-workspace__notice">
-              Showing the most recent {Math.min(MAX_RECENT_ENTRIES, entries.length)} entries to keep the reader responsive.
+              {t.trace.bounded(Math.min(MAX_RECENT_ENTRIES, entries.length))}
             </p>
           )}
 
           {error && (
             <div className="trace-workspace__empty trace-workspace__empty--error" role="alert">
-              <p>{error}</p>
-              <button type="button" className="trace-workspace__button" onClick={() => setRefreshNonce((value) => value + 1)}>Retry</button>
+              <p>{t.trace[error]}</p>
+              <button type="button" className="trace-workspace__button" onClick={() => setRefreshNonce((value) => value + 1)}>{t.trace.retry}</button>
             </div>
           )}
-          {!error && loading && <div className="trace-workspace__empty" role="status">Loading normalized trace…</div>}
+          {!error && loading && <div className="trace-workspace__empty" role="status">{t.trace.loading}</div>}
           {!error && !loading && !groups.length && (
             <div className="trace-workspace__empty">
-              <p>No normalized trace entries are available for this agent.</p>
+              <p>{t.trace.empty}</p>
             </div>
           )}
           {!error && !loading && groups.length > 0 && !filteredGroups.length && (
             <div className="trace-workspace__empty">
-              <p>No conversation cards match the current filters.</p>
-              {hasFilter && <button type="button" className="trace-workspace__button" onClick={clearFilters}>Clear filters</button>}
+              <p>{t.trace.noMatches}</p>
+              {hasFilter && <button type="button" className="trace-workspace__button" onClick={clearFilters}>{t.trace.clearFilters}</button>}
             </div>
           )}
           {!error && !loading && filteredGroups.length > 0 && (
-            <div className="trace-thread" aria-label="Normalized conversation trace">
+            <div className="trace-thread" aria-label={t.trace.thread}>
               {filteredGroups.map((group) => (
                 <ConversationCard
                   key={group.id}
@@ -361,7 +335,8 @@ function TraceHeader({ agent, titleId, itemCount, subagents, parent, loading, on
   onOpenAgent?: (agent: Agent) => void;
   onOpenAgents?: (agents: Agent[]) => void;
 }) {
-  const harness = HARNESS_LABEL[agent.harness];
+  const t = useMessages();
+  const harness = HARNESS_LABEL[agent.harness] ?? t.trace.unknownHarness;
   const isMain = agent.type === 'main';
   const modelLabel = [agent.model, agent.reasoningEffort && capitalize(agent.reasoningEffort)].filter(Boolean).join(' · ');
   const parentFile = parent?.tracePath?.split(/[\\/]/).pop();
@@ -371,50 +346,50 @@ function TraceHeader({ agent, titleId, itemCount, subagents, parent, loading, on
         <span
           className={`trace-hero__dot ${agent.status === 'active' ? 'trace-hero__dot--live' : ''}`}
           style={{ '--dot': STATUS_COLOR[agent.status] } as CSSProperties}
-          title={STATUS_LABEL[agent.status]}
-          aria-label={`Status: ${STATUS_LABEL[agent.status]}`}
+          title={t.status[agent.status]}
+          aria-label={t.trace.statusLabel(t.status[agent.status])}
           role="img"
         />
-        <h1 id={titleId}>{harness} trace</h1>
+        <h1 id={titleId}>{t.trace.title(harness)}</h1>
         <span className="trace-chip trace-chip--provider">{harness}</span>
-        <span className={`trace-chip ${isMain ? 'trace-chip--main' : 'trace-chip--sub'}`}>{isMain ? 'Main' : 'Subagent'}</span>
+        <span className={`trace-chip ${isMain ? 'trace-chip--main' : 'trace-chip--sub'}`}>{isMain ? t.main : t.subagent}</span>
         <button
           type="button"
           className="trace-workspace__button trace-hero__refresh"
           onClick={onRefresh}
           disabled={loading}
-          aria-label="Refresh trace"
+          aria-label={t.details.refresh}
         >
-          {loading ? 'Loading…' : 'Refresh'}
+          {loading ? t.trace.refreshing : t.trace.refresh}
         </button>
       </div>
 
       <div className="trace-hero__meta">
         {agent.cwd && <span title={agent.cwd}><Home size={12} aria-hidden="true" />{agent.cwd}</span>}
-        {(agent.sessionId || agent.threadId) && <span><b>ID</b> {agent.sessionId || agent.threadId}</span>}
+        {(agent.sessionId || agent.threadId) && <span><b>{t.trace.id}</b> {agent.sessionId || agent.threadId}</span>}
         {modelLabel && <span>{modelLabel}</span>}
-        {!isMain && agent.role && <span><b>ROLE</b> {agent.role}</span>}
-        {!isMain && agent.nickname && <span><b>AGENT</b> {agent.nickname}</span>}
-        {!isMain && agent.agentPath && <span><b>PATH</b> {agent.agentPath}</span>}
-        <span>{itemCount.toLocaleString()} items</span>
-        <span>{agent.stats.toolCalls.toLocaleString()} tool calls</span>
-        <span style={{ color: STATUS_COLOR[agent.status] }}>{STATUS_LABEL[agent.status]}</span>
+        {!isMain && agent.role && <span><b>{t.trace.role}</b> {agent.role}</span>}
+        {!isMain && agent.nickname && <span><b>{t.trace.agent}</b> {agent.nickname}</span>}
+        {!isMain && agent.agentPath && <span><b>{t.trace.path}</b> {agent.agentPath}</span>}
+        <span>{t.trace.items(formatCount(itemCount))}</span>
+        <span>{t.trace.toolCallCount(formatCount(agent.stats.toolCalls))}</span>
+        <span style={{ color: STATUS_COLOR[agent.status] }}>{t.status[agent.status]}</span>
       </div>
 
       {(subagents.length > 0 || parent) && (
         <div className="trace-hero__links">
           {parent && (
             <>
-              <span className="trace-hero__links-label">Parent</span>
+              <span className="trace-hero__links-label">{t.trace.parent}</span>
               <button type="button" className="trace-link" onClick={() => onOpenAgent?.(parent)} disabled={!onOpenAgent} title={parent.tracePath}>
-                <span className="trace-link__tag">{parent.type === 'main' ? 'MAIN' : 'PARENT'}</span>
+                <span className="trace-link__tag">{parent.type === 'main' ? t.trace.mainTag : t.trace.parentTag}</span>
                 {parentFile || titleFor(parent)}
               </button>
             </>
           )}
           {subagents.length > 0 && (
             <>
-              <span className="trace-hero__links-label">Subagents <span className="trace-link__count">{subagents.length}</span></span>
+              <span className="trace-hero__links-label">{t.trace.subagents} <span className="trace-link__count">{subagents.length}</span></span>
               {subagents.map((subagent) => (
                 <button
                   type="button"
@@ -422,15 +397,15 @@ function TraceHeader({ agent, titleId, itemCount, subagents, parent, loading, on
                   className="trace-link"
                   onClick={() => onOpenAgent?.(subagent)}
                   disabled={!onOpenAgent}
-                  title={`${STATUS_LABEL[subagent.status]} · ${subagent.model || 'Unknown model'}`}
+                  title={`${t.status[subagent.status]} · ${subagent.model || t.unknownModel}`}
                 >
                   <span className="trace-link__status" style={{ background: STATUS_COLOR[subagent.status] }} aria-hidden="true" />
                   {subagentLabel(subagent)}
                 </button>
               ))}
               {subagents.length > 1 && onOpenAgents && (
-                <button type="button" className="trace-link trace-link--all" onClick={() => onOpenAgents(subagents)} title="Open every subagent trace as a tab">
-                  Open all {subagents.length}
+                <button type="button" className="trace-link trace-link--all" onClick={() => onOpenAgents(subagents)} title={t.trace.openAllTitle}>
+                  {t.trace.openAll(subagents.length)}
                 </button>
               )}
             </>
@@ -442,12 +417,13 @@ function TraceHeader({ agent, titleId, itemCount, subagents, parent, loading, on
 }
 
 function ConversationCard({ group, openDisclosure, onToggle }: { group: ConversationGroup } & DisclosureProps) {
+  const t = useMessages();
   const usage = conversationUsage(group);
   const duration = conversationDuration(group);
   const iso = isoFor(group.timestamp);
   return (
     <article className={`trace-card trace-card--${group.kind}`}>
-      <header className="trace-card__header" title={group.turnId ? `Turn ${group.turnId}` : undefined}>
+      <header className="trace-card__header" title={group.turnId ? t.trace.turn(group.turnId) : undefined}>
         <span className="trace-card__dot" aria-hidden="true" />
         <strong>{groupLabel(group.kind)}</strong>
         {group.model && <span className="trace-chip">{group.model}</span>}
@@ -455,11 +431,11 @@ function ConversationCard({ group, openDisclosure, onToggle }: { group: Conversa
         {iso && <time dateTime={iso}>{iso}</time>}
         <span className="trace-card__stats">
           {usage && group.kind !== 'usage' && (
-            <span title={`${usage.input.toLocaleString()} input · ${usage.output.toLocaleString()} output tokens (latest reported)`}>
-              {usage.input.toLocaleString()}↓ {usage.output.toLocaleString()}↑
+            <span title={t.trace.usage(formatCount(usage.input), formatCount(usage.output))}>
+              {formatCount(usage.input)}↓ {formatCount(usage.output)}↑
             </span>
           )}
-          {duration !== undefined && <span title="Time from first to last event in this card">{Math.round(duration).toLocaleString()} ms</span>}
+          {duration !== undefined && <span title={t.trace.durationTitle}>{formatCount(Math.round(duration))} ms</span>}
         </span>
       </header>
       <div className="trace-card__body">
@@ -474,7 +450,7 @@ function ConversationCard({ group, openDisclosure, onToggle }: { group: Conversa
                 key={key}
                 id={key}
                 className="trace-thinking"
-                title={`Thinking${block.updates && block.updates > 1 ? ` · ${block.updates} updates` : ''}`}
+                title={block.updates && block.updates > 1 ? t.trace.thinkingUpdates(block.updates) : t.traceKinds.thinking}
                 summary={preview(block.entry.text, 220)}
                 openDisclosure={openDisclosure}
                 onToggle={onToggle}
@@ -490,12 +466,12 @@ function ConversationCard({ group, openDisclosure, onToggle }: { group: Conversa
                 key={key}
                 id={key}
                 className={`trace-orphan ${failed ? 'trace-orphan--error' : ''}`}
-                title={failed ? 'Unmatched tool error' : 'Unmatched tool result'}
+                title={failed ? t.trace.unmatchedError : t.trace.unmatchedResult}
                 summary={preview(prettyTraceText(block.entry.text))}
                 openDisclosure={openDisclosure}
                 onToggle={onToggle}
               >
-                <CodeBlock label={failed ? 'Error' : 'Result'} text={prettyTraceText(block.entry.text)} />
+                <CodeBlock label={failed ? t.trace.error : t.trace.result} text={prettyTraceText(block.entry.text)} />
               </Disclosure>
             );
           }
@@ -536,15 +512,16 @@ function ToolGroup({ groupKey, tools, openDisclosure, onToggle }: {
   groupKey: string;
   tools: ConversationTool[];
 } & DisclosureProps) {
+  const t = useMessages();
   // Tool groups start expanded; each call's input and result start collapsed.
   const open = !openDisclosure.has(groupKey);
-  const names = Array.from(new Set(tools.map(({ call }) => call.toolName || 'tool'))).join(', ');
+  const names = Array.from(new Set(tools.map(({ call }) => call.toolName || t.trace.tool))).join(', ');
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <section className="trace-tools">
       <button type="button" className="trace-disclosure__toggle trace-tools__toggle" aria-expanded={open} onClick={() => onToggle(groupKey)}>
         <Chevron size={13} aria-hidden="true" />
-        <strong>{tools.length} tool {tools.length === 1 ? 'call' : 'calls'} ({names})</strong>
+        <strong>{t.trace.toolCalls(tools.length, names)}</strong>
       </button>
       {open && (
         <ul className="trace-tools__tree">
@@ -561,28 +538,29 @@ function ToolRow({ tool, toolKey, openDisclosure, onToggle }: {
   tool: ConversationTool;
   toolKey: string;
 } & DisclosureProps) {
+  const t = useMessages();
   const open = openDisclosure.has(toolKey);
   const input = getToolInput(tool.call);
   const status = toolStatus(tool);
-  const resultText = tool.result ? prettyTraceText(tool.result.text) || 'Empty result' : '';
+  const resultText = tool.result ? prettyTraceText(tool.result.text) || t.trace.emptyResult : '';
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <li className={`trace-tool trace-tool--${status.tone}`}>
       <button type="button" className="trace-tool__summary" aria-expanded={open} onClick={() => onToggle(toolKey)}>
         <Chevron size={13} aria-hidden="true" />
         <ArrowUpRight size={13} aria-hidden="true" className="trace-tool__icon" />
-        <strong>{tool.call.toolName || 'tool'}</strong>
-        <code>{preview(input, 120) || 'No input'}</code>
+        <strong>{tool.call.toolName || t.trace.tool}</strong>
+        <code>{preview(input, 120) || t.trace.noInput}</code>
         <em>· {status.label}</em>
       </button>
       <div className="trace-tool__preview">
         <span aria-hidden="true" />
-        {tool.result ? preview(resultText, 240) : 'No result in the retained trace.'}
+        {tool.result ? preview(resultText, 240) : t.trace.noResult}
       </div>
       {open && (
         <div className="trace-tool__details">
-          <CodeBlock label="Input" text={input || '—'} />
-          {tool.result && <CodeBlock label={tool.result.kind === 'error' ? 'Error' : 'Result'} text={resultText} tone={status.tone} />}
+          <CodeBlock label={t.trace.input} text={input || '—'} />
+          {tool.result && <CodeBlock label={tool.result.kind === 'error' ? t.trace.error : t.trace.result} text={resultText} tone={status.tone} />}
         </div>
       )}
     </li>
@@ -590,6 +568,7 @@ function ToolRow({ tool, toolKey, openDisclosure, onToggle }: {
 }
 
 function CodeBlock({ label, text, tone }: { label: string; text: string; tone?: string }) {
+  const t = useMessages();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -603,7 +582,7 @@ function CodeBlock({ label, text, tone }: { label: string; text: string; tone?: 
     <div className={`trace-code ${tone ? `trace-code--${tone}` : ''}`}>
       <div className="trace-code__label">
         <span>{label}</span>
-        <button type="button" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`} title={copied ? 'Copied' : 'Copy'}>
+        <button type="button" onClick={copy} aria-label={t.trace.copyLabel(label)} title={copied ? t.trace.copied : t.trace.copy}>
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
       </div>

@@ -2,11 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
 import App from './App';
+import { applyLocale } from './i18n';
 import { applyTheme, readTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './styles.css';
 
 applyTheme(readTheme());
+applyLocale();
 // The macOS window uses an inset title bar; the app header becomes the drag area.
 if (window.agentMonitor?.platform === 'darwin') document.documentElement.classList.add('mac-titlebar');
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { messages } from './i18n';
 
 export interface DropdownOption {
   value: string;
@@ -8,7 +9,7 @@ export interface DropdownOption {
   description?: string;
 }
 
-export function Dropdown({ label, value, options, onChange, placeholder = 'Select', wide = false }: {
+export function Dropdown({ label, value, options, onChange, placeholder = messages().select, wide = false }: {
   label: string;
   value: string;
   options: DropdownOption[];

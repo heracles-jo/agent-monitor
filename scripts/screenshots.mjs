@@ -139,6 +139,9 @@ async function main() {
       },
     });
     const page = await app.firstWindow();
+    // README screenshots are in English, whatever the system language is.
+    await page.evaluate(() => localStorage.setItem('agent-monitor.locale', 'en'));
+    await page.reload();
     await page.waitForSelector('.run-item', { timeout: 30_000 });
     await page.waitForTimeout(800);
     await app.evaluate(({ BrowserWindow }, size) => {

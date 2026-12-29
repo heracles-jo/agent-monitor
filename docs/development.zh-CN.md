@@ -13,6 +13,7 @@ npm run build
 - `src/graph/`：推导智能体关系和运行记录
 - `src/shared/`：不依赖具体工具的公共类型
 - `src/renderer/`：React Flow 看板、详情面板、trace 查看器、Zustand 状态
+- `src/renderer/i18n/`：各语言的界面文案。以 `en.ts` 为准，缺少翻译时 `npm run typecheck` 会报错。
 
 运行 `npm run dev` 时，渲染进程的改动会自动刷新；修改主进程或 preload 代码后，需要重新执行该命令。开发服务器优先使用 5173 端口，被占用时会换到下一个空闲端口，Electron 始终打开 Vite 实际绑定的端口（`scripts/dev.mjs`）。额外的参数会传给 Electron，例如 `npm run dev -- --inspect`。构建产物位于 `dist/` 和 `dist-electron/`。
 
